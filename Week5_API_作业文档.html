@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>week5 API 作业文档</title>
+    <style>
+        body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; line-height: 1.7; max-width: 800px; margin: 40px auto; padding: 30px; color: #333; }
+        h1 { font-size: 24px; border-bottom: 2px solid #333; padding-bottom: 10px; }
+        h2 { font-size: 18px; margin-top: 28px; color: #222; }
+        h3 { font-size: 16px; margin-top: 20px; }
+        p, li { margin: 10px 0; }
+        ul { margin: 12px 0; padding-left: 24px; }
+        code, pre { background: #f5f5f5; padding: 2px 8px; border-radius: 4px; font-family: Monaco, Menlo, monospace; font-size: 13px; }
+        pre { padding: 14px; overflow-x: auto; display: block; margin: 12px 0; }
+        table { border-collapse: collapse; width: 100%; margin: 16px 0; }
+        th, td { border: 1px solid #ddd; padding: 10px 14px; text-align: left; }
+        th { background: #f5f5f5; }
+        .page-break { page-break-after: always; }
+        hr { border: none; border-top: 1px dashed #999; margin: 24px 0; }
+        small { color: #666; }
+    </style>
+</head>
+<body>
+
+<h1>week5 API</h1>
+<p>将第一周的RAG作业封装成REST API</p>
+<p><strong>作业要求：</strong></p>
+<ul>
+    <li>RAG部分调用ChatGPT的API</li>
+    <li>从environment中读取API Key</li>
+    <li>Call OpenAI API 部分</li>
+    <li>整体用flask封装</li>
+</ul>
+<p><small>-- 1 of 3 --</small></p>
+
+<hr>
+
+<h2>一、RAG 实现说明</h2>
+<p>本作业基于第一周的 RAG 项目（rag-qa），将 RAG 检索增强生成功能封装成 REST API。</p>
+
+<h3>RAG 流程：</h3>
+<ol>
+    <li><strong>检索</strong>：用户提问 → FAISS 向量检索 → 获取相关文档片段</li>
+    <li><strong>生成</strong>：将检索到的上下文 + 用户问题 → 调用 ChatGPT API → 生成答案</li>
+    <li><strong>Embedding</strong>：当 FAISS 索引维度为 1024 时，自动使用自定义 Embedding API；维度为 1536 时使用 OpenAI Embedding</li>
+</ol>
+
+<h3>技术栈：</h3>
+<ul>
+    <li>后端框架：Flask</li>
+    <li>向量数据库：FAISS</li>
+    <li>Embedding：自定义 API（embedding.py）/ OpenAI text-embedding-3-small</li>
+    <li>生成模型：OpenAI GPT-3.5-turbo</li>
+    <li>环境变量：python-dotenv</li>
+</ul>
+
+<p><small>-- 2 of 3 --</small></p>
+
+<div class="page-break"></div>
+
+<h2>二、项目结构</h2>
+<pre>week5_api/
+├── api.py              # Flask API 服务器（主入口）
+├── embedding.py        # Embedding 模块
+├── test_api.py         # API 测试脚本
+├── requirements.txt    # Python 依赖
+├── .env.example        # 环境变量示例
+├── .env                # 环境变量配置
+├── faiss_index/        # FAISS 向量索引
+│   ├── faiss.index
+│   └── metadata.pkl
+└── README.md</pre>
+
+<p><strong>核心文件说明：</strong></p>
+<ul>
+    <li><strong>api.py</strong>：Flask 应用，提供 /api/ask、/api/health、/api/stats；实现检索 + ChatGPT 生成</li>
+    <li><strong>embedding.py</strong>：封装自定义 Embedding API，索引维度非 1536 时用于向量检索</li>
+    <li><strong>test_api.py</strong>：测试健康检查、统计信息、问答接口</li>
+</ul>
+
+<p><small>-- 3 of 3 --</small></p>
+
+<div class="page-break"></div>
+
+<h2>三、环境配置与运行</h2>
+
+<h3>1. 安装依赖</h3>
+<pre>pip install -r requirements.txt</pre>
+<p>主要依赖：flask, flask-cors, python-dotenv, openai, requests, numpy, faiss-cpu</p>
+
+<h3>2. 配置环境变量</h3>
+<pre>cp .env.example .env
+# 编辑 .env，填入 OPENAI_API_KEY=sk-xxx
+# 可选：EMBEDDING_URL=http://test.2brain.cn:9800/v1/emb</pre>
+
+<h3>3. 准备 FAISS 索引</h3>
+<pre>mkdir -p faiss_index
+cp ../rag-qa/backend/faiss_index/faiss.index ./faiss_index/
+cp ../rag-qa/backend/faiss_index/metadata.pkl ./faiss_index/</pre>
+
+<h2>四、后端测试</h2>
+
+<h3>开启后端 service</h3>
+<pre>cd week5_api
+python api.py</pre>
+<p>服务器启动于 http://localhost:5003</p>
+
+<h3>调用 api 测试</h3>
+<pre>cd week5_api
+python test_api.py</pre>
+
+<h3>使用 curl 测试</h3>
+<pre>curl http://localhost:5003/api/health
+
+curl -X POST http://localhost:5003/api/ask \
+  -H "Content-Type: application/json" \
+  -d '{"question": "文档的主要内容是什么？"}'</pre>
+
+<div class="page-break"></div>
+
+<h2>五、API 接口详解</h2>
+
+<h3>1. 问答接口（核心 RAG 功能）</h3>
+<p><strong>POST</strong> /api/ask</p>
+<p>请求体：</p>
+<pre>{"question": "你的问题"}</pre>
+<p>成功响应：</p>
+<pre>{"answer": "AI 生成的回答", "success": true, "sources_count": 5}</pre>
+
+<h3>2. 健康检查</h3>
+<p><strong>GET</strong> /api/health</p>
+<pre>{"status": "ok", "index_loaded": true, "document_count": 59}</pre>
+
+<h3>3. 统计信息</h3>
+<p><strong>GET</strong> /api/stats</p>
+<pre>{"total_documents": 59, "dimension": 1024, "embedding_model": "text-embedding-3-small", "chat_model": "gpt-3.5-turbo"}</pre>
+
+<h2>六、作业要求完成情况</h2>
+<table>
+    <tr><th>要求</th><th>完成情况</th></tr>
+    <tr><td>将第一周 RAG 作业封装成 REST API</td><td>✅ 已完成</td></tr>
+    <tr><td>RAG 部分调用 ChatGPT 的 API</td><td>✅ 使用 gpt-3.5-turbo 生成答案</td></tr>
+    <tr><td>从 environment 中读取 API Key</td><td>✅ .env + python-dotenv</td></tr>
+    <tr><td>整体用 Flask 封装</td><td>✅ Flask 框架</td></tr>
+</table>
+
+<p><strong>参考：</strong></p>
+<ul>
+    <li>api.py：https://github.com/yiwei41/beegalaxy-rag/blob/master/api.py</li>
+    <li>test_api.py：https://github.com/yiwei41/beegalaxy-rag/blob/master/test_api.py</li>
+</ul>
+
+<div class="page-break"></div>
+
+<h2>七、核心代码</h2>
+
+<h3>api.py（Flask API 服务器）</h3>
+<pre>"""
+Week 5 作业：RAG REST API
+调用ChatGPT的API，从environment中读取API Key
+"""
+from flask import Flask, request, jsonify
+from flask_cors import CORS
+import os
+from openai import OpenAI
+from dotenv import load_dotenv
+
+load_dotenv()
+app = Flask(__name__)
+CORS(app)
+
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
+client = OpenAI(api_key=OPENAI_API_KEY)
+CHAT_MODEL = "gpt-3.5-turbo"
+
+@app.route('/api/ask', methods=['POST'])
+def ask():
+    data = request.get_json()
+    question = data.get('question', '').strip()
+    search_results = search(query=question, top_k=5)
+    context = "\n\n".join([f"[片段 {i+1}] {r['text']}" for i, r in enumerate(search_results)])
+    answer = generate_answer(context_text=context, user_question=question)
+    return jsonify({'answer': answer, 'success': True, 'sources_count': len(search_results)})
+
+def generate_answer(context_text, user_question):
+    response = client.chat.completions.create(
+        model=CHAT_MODEL,
+        messages=[
+            {"role": "system", "content": "基于文档内容用简洁语言回答问题"},
+            {"role": "user", "content": f"文档：\n{context_text}\n\n问题：{user_question}"}
+        ],
+        max_tokens=200, temperature=0.3
+    )
+    return response.choices[0].message.content.strip()
+
+if __name__ == '__main__':
+    init_faiss()
+    app.run(host='0.0.0.0', port=5003)</pre>
+
+<h3>embedding.py（Embedding 模块）</h3>
+<pre>"""
+Embedding 模块：调用自定义 Embedding API
+"""
+import os
+import numpy as np
+import requests
+from dotenv import load_dotenv
+
+load_dotenv()
+EMBEDDING_URL = os.getenv("EMBEDDING_URL", "http://test.2brain.cn:9800/v1/emb")
+
+def local_embedding(inputs):
+    response = requests.post(EMBEDDING_URL, json={"texts": inputs},
+        headers={"Content-Type": "application/json"}, timeout=30)
+    result = response.json()
+    return result.get("data", {}).get("text_vectors") or result.get("text_vectors")
+
+def get_embedding_vector(text):
+    vectors = local_embedding([text])
+    embedding = np.array(vectors[0], dtype=np.float32)
+    if np.linalg.norm(embedding) > 0:
+        embedding = embedding / np.linalg.norm(embedding)
+    return embedding</pre>
+
+<h3>test_api.py（API 测试脚本）</h3>
+<pre>"""
+测试 API 服务器：python test_api.py
+"""
+import requests
+
+API_BASE_URL = "http://localhost:5003"
+
+def test_ask(question):
+    response = requests.post(f"{API_BASE_URL}/api/ask",
+        headers={"Content-Type": "application/json"},
+        json={"question": question})
+    return response.json()
+
+# 测试
+health = requests.get(f"{API_BASE_URL}/api/health").json()
+result = test_ask("请介绍一下文档的主要内容")
+print("健康检查:", health)
+print("问答结果:", result)</pre>
+
+<div class="page-break"></div>
+
+<h2>八、运行结果说明（可截图用于作业）</h2>
+
+<h3>截图 1：后端 API 服务器启动</h3>
+<p>运行 <code>python api.py</code> 后终端输出示例：</p>
+<pre>加载FAISS索引...
+FAISS索引加载完成，共 59 个文档向量，维度 1024
+RAG API服务器启动中...
+服务器地址: http://localhost:5003
+ * Running on http://127.0.0.1:5003
+Press CTRL+C to quit</pre>
+
+<h3>截图 2：API 测试结果</h3>
+<p>运行 <code>python test_api.py</code> 后输出示例：</p>
+<pre>[1] 测试健康检查接口 (GET /api/health)
+响应: {"document_count": 59, "index_loaded": true, "status": "ok"}
+
+[2] 测试统计信息接口 (GET /api/stats)
+响应: {"chat_model": "gpt-3.5-turbo", "dimension": 1024, "total_documents": 59}
+
+[3] 测试问答接口 (POST /api/ask)
+问题: 请介绍一下文档的主要内容
+✅ 成功! 回答: ...</pre>
+
+<h3>截图 3：curl 调用</h3>
+<pre>$ curl http://localhost:5003/api/health
+{"document_count":59,"index_loaded":true,"status":"ok"}</pre>
+
+<h3>截图建议</h3>
+<table>
+<tr><th>截图</th><th>内容</th></tr>
+<tr><td>图1</td><td>运行 python api.py 的终端</td></tr>
+<tr><td>图2</td><td>运行 python test_api.py 的终端</td></tr>
+<tr><td>图3</td><td>curl 命令及响应（可选）</td></tr>
+</table>
+<p><strong>步骤：</strong>先启动 api.py，再运行 test_api.py，分别截图。</p>
+
+</body>
+</html>
